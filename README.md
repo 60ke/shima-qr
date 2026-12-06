@@ -15,6 +15,8 @@
 
 点击 HTTP 或 HTTPS 结果在新标签页打开。复制按钮保留二维码原文，普通文本也可以复制。
 
+**试扫**　打开[示例二维码](docs/demo-qr.png)，让二维码完整显示，再从工具栏打开拾码。预期结果为 `https://www.iana.org/domains`。
+
 ## 本地安装
 
 从 Releases 下载扩展 ZIP 并解压，或克隆此仓库。在 Chrome 中打开 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」。使用 ZIP 时选择解压后的文件夹，使用仓库时选择 `extension/`。
