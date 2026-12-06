@@ -1,3 +1,5 @@
+import { webURL } from './web-url.js';
+
 // Chrome builds its native menu before it dispatches the page's contextmenu event.
 // Reserve the first rows at installation. Only a row matching both URLs is visible.
 const slots = Array.from({length: 8}, (_, index) => 'qr-preview-' + index);
@@ -33,14 +35,32 @@ function exactPattern(value, allowData = false) {
   return url.href;
 }
 
-export function publishPreview(sender, src, text) {
+function previewContent(values) {
+  return {
+    text: values.join('  ·  '),
+    href: values.length === 1 ? webURL(values[0])?.href : undefined
+  };
+}
+
+export async function clickedPreview(info, tabId) {
+  const page = exactPattern(info.frameUrl || info.pageUrl);
+  const image = exactPattern(info.srcUrl, true);
+  const entry = entries.get(JSON.stringify([page, image]));
+  if (entry?.id === info.menuItemId && entry.tabId === tabId) return entry;
+  // The service worker may have gone idle while the native menu was open.
+  const values = await chrome.tabs.sendMessage(tabId, {siteMenu:'cached-values', src:info.srcUrl},
+    {frameId:info.frameId ?? 0}).catch(() => null);
+  if (values?.length) return previewContent(values);
+}
+
+export function publishPreview(sender, src, values) {
   return change(async () => {
     const page = exactPattern(sender.url);
     const image = exactPattern(src, true);
     if (!page || !image) return;
     const key = JSON.stringify([page, image]);
     const previous = entries.get(key);
-    if (!text) {
+    if (!values?.length) {
       if (previous && previous.tabId === sender.tab.id) {
         await update(previous.id, hidden);
         entries.delete(key);
@@ -50,8 +70,9 @@ export function publishPreview(sender, src, text) {
     const [active] = await chrome.tabs.query({active:true,lastFocusedWindow:true});
     if (active?.id !== sender.tab.id) return;
     if (!await chrome.permissions.contains({origins:[new URL(page).protocol + '//' + new URL(page).hostname + '/*']})) return;
+    const {text, href} = previewContent(values);
     const title = text.replace(/[\r\n\t]+/g, ' ');
-    if (previous?.title === title && previous.tabId === active.id) return;
+    if (previous?.text === text && previous.href === href && previous.tabId === active.id) return;
     let id = previous?.id || slots.find(slot => ![...entries.values()].some(entry => entry.id === slot));
     if (!id) {
       const [oldKey, oldest] = entries.entries().next().value;
@@ -59,7 +80,7 @@ export function publishPreview(sender, src, text) {
       entries.delete(oldKey);
     }
     await update(id, {title,visible:true,documentUrlPatterns:[page],targetUrlPatterns:[image]});
-    entries.set(key, {id,title,tabId:active.id});
+    entries.set(key, {id,text,href,tabId:active.id});
   });
 }
 

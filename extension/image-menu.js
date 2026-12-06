@@ -1,17 +1,16 @@
-import { webURL } from './web-url.js';
 import './site-permissions.js';
-import { createPreviewRows, isPreviewRow, publishPreview } from './native-preview.js';
+import { clickedPreview, createPreviewRows, isPreviewRow, publishPreview } from './native-preview.js';
 
 const copyMenu = 'copy-image-qr';
-const openMenu = 'open-image-qr';
 function createMenus() {
   createPreviewRows();
   chrome.contextMenus.create({ id: copyMenu, title: '复制二维码内容', contexts: ['image'] });
-  chrome.contextMenus.create({ id: openMenu, title: '转到二维码网址', contexts: ['image'] });
 }
-chrome.runtime.onInstalled.addListener(createMenus);
+chrome.runtime.onInstalled.addListener(() => chrome.contextMenus.removeAll(createMenus));
 // An unpacked extension can be updated while Chrome is closed.
 chrome.runtime.onStartup.addListener(() => {
+  // Remove the separate navigation command left by versions through 2.3.2.
+  chrome.contextMenus.remove('open-image-qr', () => { void chrome.runtime.lastError; });
   chrome.contextMenus.update('qr-preview-0', {visible:false}, () => {
     if (chrome.runtime.lastError) chrome.contextMenus.removeAll(createMenus);
   });
@@ -58,6 +57,12 @@ async function showMessage(tabId, message) {
 }
 
 async function handleImage(info, tab) {
+  if (isPreviewRow(info.menuItemId)) {
+    const preview = await clickedPreview(info, tab.id);
+    if (!preview) return showMessage(tab.id, '预览已刷新，请重新右键图片。');
+    if (preview.href) return chrome.tabs.create({url:preview.href, windowId:tab.windowId});
+    return showMessage(tab.id, preview.text);
+  }
   const target = { tabId: tab.id, frameIds: [info.frameId ?? 0] };
   const [injected] = await chrome.scripting.executeScript({target, files:['image-pixels.js']});
   const [first] = await chrome.scripting.executeScript({target:{tabId:tab.id, documentIds:[injected.documentId]}, func: readImage, args: [info.srcUrl, false]});
@@ -77,21 +82,12 @@ async function handleImage(info, tab) {
 
   const values = await decoder({op:'decode', source, crop});
   if (!values.length) return showMessage(tab.id, '这张图片里没有识别到二维码。');
-  if (isPreviewRow(info.menuItemId)) return showMessage(tab.id, values.join('\n'));
-  if (info.menuItemId === copyMenu) {
-    await decoder({op:'copy', text:values.join('\n')});
-    return showMessage(tab.id, values.length === 1 ? '已复制二维码内容' : '已分行复制 ' + values.length + ' 项内容');
-  }
-  const urls = [...new Set(values.map(text => webURL(text)?.href).filter(Boolean))];
-  if (urls.length === 1) {
-    await chrome.tabs.create({url:urls[0], windowId:tab.windowId});
-  } else {
-    await showMessage(tab.id, urls.length ? '图片有多个网址，请从工具栏的识别结果中选择。' : '内容不是网页地址，可选择「复制二维码内容」。');
-  }
+  await decoder({op:'copy', text:values.join('\n')});
+  return showMessage(tab.id, values.length === 1 ? '已复制二维码内容' : '已分行复制 ' + values.length + ' 项内容');
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (!tab?.id || (!isPreviewRow(info.menuItemId) && ![copyMenu, openMenu].includes(info.menuItemId))) return;
+  if (!tab?.id || (!isPreviewRow(info.menuItemId) && info.menuItemId !== copyMenu)) return;
   handleImage(info, tab).catch(error => {
     const detail = /[\u3400-\u9fff]/.test(error.message) ? error.message : '无法读取此图片。可从拾码的「图片」页选择或粘贴图片。';
     return showMessage(tab.id, detail);
@@ -102,7 +98,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.tab) return;
   let result;
   if (message.siteMenu === 'decode') result = decoder({op:'decode',source:message.source});
-  else if (message.siteMenu === 'label') result = publishPreview(sender, message.src, message.text);
+  else if (message.siteMenu === 'label') result = publishPreview(sender, message.src, message.values);
   else return;
   result.then(value => reply(value ?? null), () => reply(null));
   return true;

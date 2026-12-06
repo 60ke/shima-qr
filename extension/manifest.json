@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "拾码",
   "description": "从当前网页、屏幕、图片或摄像头读取二维码。在本机免费识别，点开网址或复制原文。",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "permissions": [
     "activeTab",
     "contextMenus",
