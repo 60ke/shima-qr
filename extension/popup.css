@@ -53,3 +53,6 @@ footer span {margin-left:auto}
 #drop.drag {background:#e6e8d9}
 #media video {width:100%;max-height:220px;background:#173d3c;display:block}
 select {max-width:100%;margin-bottom:8px;background:#f6f2e9;padding:4px}
+
+#site-preview:not([hidden]) {display:flex;align-items:center;gap:6px;margin-top:12px;font-size:14px;cursor:pointer}
+#site-preview input {accent-color:var(--ink)}

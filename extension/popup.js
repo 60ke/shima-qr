@@ -229,3 +229,27 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
 window.addEventListener('pagehide', reset);
 document.body.classList.toggle('detached', detached);
 selectMode(params.get('mode') || 'web');
+
+async function setupSitePreview() {
+  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  if (!tab?.url || !/^https?:\/\//.test(tab.url)) return;
+  const url = new URL(tab.url);
+  const pattern = url.protocol + '//' + url.hostname + '/*';
+  const label = $('#site-preview');
+  const input = label.querySelector('input');
+  const scope = {origins:[pattern]};
+  input.checked = await chrome.permissions.contains(scope);
+  label.title = url.hostname;
+  label.hidden = false;
+  input.onchange = async () => {
+    input.disabled = true;
+    try {
+      if (input.checked) await chrome.permissions.request(scope);
+      else await chrome.permissions.remove(scope);
+    } finally {
+      input.checked = await chrome.permissions.contains(scope);
+      input.disabled = false;
+    }
+  };
+}
+if (!detached) setupSitePreview().catch(() => {});

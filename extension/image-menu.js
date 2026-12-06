@@ -1,8 +1,12 @@
 import { webURL } from './web-url.js';
+import './site-permissions.js';
+
+const previewMenu = 'preview-image-qr';
 
 const copyMenu = 'copy-image-qr';
 const openMenu = 'open-image-qr';
 chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: previewMenu, title: '查看二维码内容', contexts: ['image'] });
   chrome.contextMenus.create({ id: copyMenu, title: '复制二维码内容', contexts: ['image'] });
   chrome.contextMenus.create({ id: openMenu, title: '转到二维码网址', contexts: ['image'] });
 });
@@ -11,41 +15,7 @@ chrome.runtime.onInstalled.addListener(() => {
 function readImage(src, geometryOnly) {
   const matches = [...document.images].filter(img => img.currentSrc === src || img.src === src);
   const image = matches.find(img => img.matches(':hover')) || matches.find(img => img.getClientRects().length);
-  if (!image?.naturalWidth) return null;
-  if (!geometryOnly) {
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight));
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    try {
-      return { source: canvas.toDataURL('image/png') };
-    } catch (error) {
-      if (error.name !== 'SecurityError') throw error;
-    }
-  }
-
-  // Cross-origin pixels cannot be read from a page canvas. Use only the
-  // visible image rectangle, in top-level viewport coordinates.
-  let frame = window;
-  let { left, top, right, bottom } = image.getBoundingClientRect();
-  while (true) {
-    left = Math.max(0, left); top = Math.max(0, top);
-    right = Math.min(frame.innerWidth, right); bottom = Math.min(frame.innerHeight, bottom);
-    if (right <= left || bottom <= top) return null;
-    if (frame === frame.top) break;
-    const host = frame.frameElement;
-    if (!host) return null;
-    const bounds = host.getBoundingClientRect();
-    const sx = bounds.width / host.offsetWidth, sy = bounds.height / host.offsetHeight;
-    left = bounds.left + (host.clientLeft + left) * sx;
-    right = bounds.left + (host.clientLeft + right) * sx;
-    top = bounds.top + (host.clientTop + top) * sy;
-    bottom = bounds.top + (host.clientTop + bottom) * sy;
-    frame = frame.parent;
-  }
-  return { crop: [left, top, right, bottom, frame.innerWidth, frame.innerHeight] };
+  return globalThis.shimaImagePixels(image, geometryOnly);
 }
 
 let creating;
@@ -83,7 +53,8 @@ async function showMessage(tabId, message) {
 
 async function handleImage(info, tab) {
   const target = { tabId: tab.id, frameIds: [info.frameId ?? 0] };
-  const [first] = await chrome.scripting.executeScript({target, func: readImage, args: [info.srcUrl, false]});
+  const [injected] = await chrome.scripting.executeScript({target, files:['image-pixels.js']});
+  const [first] = await chrome.scripting.executeScript({target:{tabId:tab.id, documentIds:[injected.documentId]}, func: readImage, args: [info.srcUrl, false]});
   if (!first?.result) throw new Error('无法读取这张图片，请让二维码完整显示后重试。');
   let { source, crop } = first.result;
   if (crop) {
@@ -100,6 +71,14 @@ async function handleImage(info, tab) {
 
   const values = await decoder({op:'decode', source, crop});
   if (!values.length) return showMessage(tab.id, '这张图片里没有识别到二维码。');
+  if (info.menuItemId === previewMenu) {
+    const target = {tabId:tab.id, documentIds:[first.documentId]};
+    await chrome.scripting.executeScript({target, files:['image-preview.js']});
+    await chrome.scripting.executeScript({target, args:[previewEntries(values)], func: entries => {
+      globalThis.shimaShowImagePreview(entries, {x:innerWidth/2-160, y:innerHeight/3});
+    }});
+    return;
+  }
   if (info.menuItemId === copyMenu) {
     await decoder({op:'copy', text:values.join('\n')});
     return showMessage(tab.id, values.length === 1 ? '已复制二维码内容' : '已分行复制 ' + values.length + ' 项内容');
@@ -113,9 +92,40 @@ async function handleImage(info, tab) {
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (!tab?.id || ![copyMenu, openMenu].includes(info.menuItemId)) return;
+  if (!tab?.id || ![previewMenu, copyMenu, openMenu].includes(info.menuItemId)) return;
   handleImage(info, tab).catch(error => {
     const detail = /[\u3400-\u9fff]/.test(error.message) ? error.message : '无法读取此图片。可从拾码的「图片」页选择或粘贴图片。';
     return showMessage(tab.id, detail);
   });
+});
+
+function previewEntries(values) {
+  return values.map(text => ({text, href:webURL(text)?.href ?? null}));
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || !sender.tab || !['read','copy'].includes(message.siteMenu)) return;
+  (async () => {
+    if (message.siteMenu === 'copy') {
+      await decoder({op:'copy',text:message.text});
+      return {ok:true};
+    }
+    let source = message.source;
+    if (message.crop) {
+      const tab = sender.tab;
+      const active = async () => (await chrome.tabs.query({active:true,windowId:tab.windowId}))[0]?.id === tab.id;
+      if (!await active()) return {ok:false};
+      try {
+        source = await chrome.tabs.captureVisibleTab(tab.windowId, {format:'png'});
+      } catch {
+        return {retryAnonymous:true};
+      }
+      const after = await chrome.tabs.sendMessage(tab.id, {siteMenu:'confirm-crop',run:message.run},
+        {documentId:sender.documentId});
+      if (!await active() || JSON.stringify(after) !== JSON.stringify(message.crop)) return {ok:false};
+    }
+    const values = await decoder({op:'decode',source,crop:message.crop});
+    return {ok:true,entries:previewEntries(values)};
+  })().then(reply, () => reply({ok:false}));
+  return true;
 });
