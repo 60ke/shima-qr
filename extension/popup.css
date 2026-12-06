@@ -10,7 +10,7 @@
   font-family: var(--serif);
 }
 * {box-sizing:border-box}
-body { width:540px; margin:4px; padding:7px 13px 0; outline:1px solid var(--ink); border:3px double var(--ink); background: #f7f3e9 url(paper.webp); }
+body { font-family:var(--serif); width:540px; margin:4px; padding:7px 13px 0; outline:1px solid var(--ink); border:3px double var(--ink); background: #f7f3e9 url(paper.webp); }
 body.detached {width:min(calc(100% - 8px),620px); margin:4px auto;}
 h1,h2,p,ul {margin:0}
 button,select {font:inherit;color:inherit}
