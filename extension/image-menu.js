@@ -1,14 +1,11 @@
 import { webURL } from './web-url.js';
 import './site-permissions.js';
 
-const previewMenu = 'preview-image-qr';
-
 const copyMenu = 'copy-image-qr';
 const openMenu = 'open-image-qr';
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: previewMenu, title: '查看二维码内容', contexts: ['image'] });
-  chrome.contextMenus.create({ id: copyMenu, title: '复制二维码内容', contexts: ['image'] });
-  chrome.contextMenus.create({ id: openMenu, title: '转到二维码网址', contexts: ['image'] });
+  chrome.contextMenus.create({ id: copyMenu, title: '复制', contexts: ['image'] });
+  chrome.contextMenus.create({ id: openMenu, title: '转到', contexts: ['image'] });
 });
 
 // This function runs on demand in the clicked frame's isolated world.
@@ -71,14 +68,6 @@ async function handleImage(info, tab) {
 
   const values = await decoder({op:'decode', source, crop});
   if (!values.length) return showMessage(tab.id, '这张图片里没有识别到二维码。');
-  if (info.menuItemId === previewMenu) {
-    const target = {tabId:tab.id, documentIds:[first.documentId]};
-    await chrome.scripting.executeScript({target, files:['image-preview.js']});
-    await chrome.scripting.executeScript({target, args:[previewEntries(values)], func: entries => {
-      globalThis.shimaShowImagePreview(entries, {x:innerWidth/2-160, y:innerHeight/3});
-    }});
-    return;
-  }
   if (info.menuItemId === copyMenu) {
     await decoder({op:'copy', text:values.join('\n')});
     return showMessage(tab.id, values.length === 1 ? '已复制二维码内容' : '已分行复制 ' + values.length + ' 项内容');
@@ -87,12 +76,12 @@ async function handleImage(info, tab) {
   if (urls.length === 1) {
     await chrome.tabs.create({url:urls[0], windowId:tab.windowId});
   } else {
-    await showMessage(tab.id, urls.length ? '图片有多个网址，请从工具栏的识别结果中选择。' : '内容不是网页地址，可选择「复制二维码内容」。');
+    await showMessage(tab.id, urls.length ? '图片有多个网址，请从工具栏的识别结果中选择。' : '内容不是网页地址，可选择「复制」。');
   }
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (!tab?.id || ![previewMenu, copyMenu, openMenu].includes(info.menuItemId)) return;
+  if (!tab?.id || ![copyMenu, openMenu].includes(info.menuItemId)) return;
   handleImage(info, tab).catch(error => {
     const detail = /[\u3400-\u9fff]/.test(error.message) ? error.message : '无法读取此图片。可从拾码的「图片」页选择或粘贴图片。';
     return showMessage(tab.id, detail);

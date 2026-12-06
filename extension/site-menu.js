@@ -62,7 +62,7 @@
       entries = result.entries;
       if (!entries.length) notice = '这张图片里没有识别到二维码。';
     } catch {
-      notice = '无法读取这张图片。按住 Shift 右键，选择「拾码」里的查看、复制或转到。';
+      notice = '无法读取这张图片。按住 Shift 右键，选择「拾码」里的「复制」或「转到」。';
     }
     if (pendingCrop?.run === run) pendingCrop = undefined;
     if (run === revision && img.isConnected && (img.currentSrc || img.src) === url) {
