@@ -2,9 +2,13 @@
   "manifest_version": 3,
   "name": "拾码",
   "description": "从当前网页、屏幕、图片或摄像头读取二维码。在本机免费识别，点开网址或复制原文。",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "permissions": [
-    "activeTab"
+    "activeTab",
+    "contextMenus",
+    "scripting",
+    "offscreen",
+    "clipboardWrite"
   ],
   "action": {
     "default_title": "拾码",
@@ -25,5 +29,10 @@
   "content_security_policy": {
     "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; img-src 'self' data: blob:; connect-src 'self';"
   },
-  "homepage_url": "https://github.com/60ke/shima-qr"
+  "homepage_url": "https://github.com/60ke/shima-qr",
+  "minimum_chrome_version": "116",
+  "background": {
+    "service_worker": "image-menu.js",
+    "type": "module"
+  }
 }

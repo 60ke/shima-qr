@@ -1,5 +1,7 @@
 import { scanPage, scanFile, scanFrame } from './scanner.js';
 
+import { webURL } from './web-url.js';
+
 const $ = selector => document.querySelector(selector);
 const params = new URLSearchParams(location.search);
 const detached = params.has('window');
@@ -51,10 +53,7 @@ function render(values) {
   for (const text of new Set(values)) {
     const card = $('#card').content.cloneNode(true);
     const payload = card.querySelector('.payload');
-    let url;
-    if (/^https?:\/\//i.test(text.trim())) {
-      try { url = new URL(text.trim()); } catch { /* Keep malformed URLs as text. */ }
-    }
+    const url = webURL(text);
     const row = document.createElement(url ? 'a' : 'div');
     const title = document.createElement('span');
     title.className = 'host';

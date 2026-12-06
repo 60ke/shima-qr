@@ -17,8 +17,8 @@ export async function scanFrame(image) {
     readerPrepared = true;
   }
 
-  const width = image.videoWidth || image.naturalWidth;
-  const height = image.videoHeight || image.naturalHeight;
+  const width = image.videoWidth || image.naturalWidth || image.width;
+  const height = image.videoHeight || image.naturalHeight || image.height;
   const scale = Math.min(1, 4096 / Math.max(width, height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * scale));
