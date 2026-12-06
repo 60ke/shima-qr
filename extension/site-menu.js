@@ -1,72 +1,71 @@
-// Registered only for sites the user enabled in the toolbar popup.
+// Prepare a native menu label on opted-in sites. Never intercept the right click.
 (() => {
   if (globalThis.shimaSiteMenu) return;
   const events = new AbortController();
-  let revision = 0;
-  let pendingCrop;
-  const invalidate = () => { revision++; };
-  document.addEventListener('pointerdown', invalidate, {capture:true,signal:events.signal});
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') invalidate();
-  }, {capture:true,signal:events.signal});
-
+  const options = {capture:true, signal:events.signal};
+  const cache = new WeakMap();
+  const send = message => chrome.runtime.sendMessage(message);
   function stop() {
-    invalidate();
     events.abort();
-    globalThis.shimaDismissPreview?.();
     chrome.runtime.onMessage.removeListener(onMessage);
     delete globalThis.shimaSiteMenu;
   }
-  function onMessage(message, sender, reply) {
-    if (message.siteMenu === 'confirm-crop' && pendingCrop?.run === message.run && revision === message.run) {
-      const {img, url} = pendingCrop;
-      reply(img.isConnected && (img.currentSrc || img.src) === url
-        ? globalThis.shimaImagePixels(img, true)?.crop ?? null : null);
-    }
+  function onMessage(message) {
     if (message.siteMenu === 'permission-removed' && message.pattern === location.protocol + '//' + location.hostname + '/*') stop();
   }
   globalThis.shimaSiteMenu = true;
   chrome.runtime.onMessage.addListener(onMessage);
 
-  document.addEventListener('contextmenu', async event => {
-    if (!event.isTrusted || event.shiftKey || !chrome.runtime.id) return;
-    const img = event.composedPath().find(node => node instanceof HTMLImageElement);
-    if (!img?.naturalWidth) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    globalThis.shimaDismissPreview?.();
-    const run = ++revision;
-    const anchor = {x:event.clientX+3, y:event.clientY+3};
-    const url = img.currentSrc || img.src;
-    let notice, entries = [];
-    try {
-      const pixels = globalThis.shimaImagePixels(img);
-      if (!pixels) throw new Error();
-      if (pixels.crop) {
-        // Let Chrome paint the page after the preceding preview disappears.
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        if (revision !== run) return;
-        pendingCrop = {run, img, url};
-      }
-      let result = await chrome.runtime.sendMessage({siteMenu:'read', run, ...pixels});
-      // Some CDNs explicitly allow anonymous canvas reads even without an activeTab grant.
-      if (result?.retryAnonymous && /^https?:\/\//i.test(url)) {
-        const anonymous = new Image();
-        anonymous.crossOrigin = 'anonymous';
-        anonymous.referrerPolicy = 'no-referrer';
-        anonymous.src = url;
-        await anonymous.decode();
-        result = await chrome.runtime.sendMessage({siteMenu:'read', ...globalThis.shimaImagePixels(anonymous)});
-      }
-      if (!result?.ok) throw new Error();
-      entries = result.entries;
-      if (!entries.length) notice = '这张图片里没有识别到二维码。';
-    } catch {
-      notice = '无法读取这张图片。按住 Shift 右键，选择「拾码」里的「复制」或「转到」。';
+  async function decode(img, src) {
+    let pixels = globalThis.shimaImagePixels(img);
+    if (pixels?.crop && /^https?:/.test(src)) {
+      const anonymous = new Image();
+      anonymous.crossOrigin = 'anonymous';
+      anonymous.referrerPolicy = 'no-referrer';
+      anonymous.src = src;
+      await anonymous.decode();
+      pixels = globalThis.shimaImagePixels(anonymous);
     }
-    if (pendingCrop?.run === run) pendingCrop = undefined;
-    if (run === revision && img.isConnected && (img.currentSrc || img.src) === url) {
-      globalThis.shimaShowImagePreview(entries, anchor, notice);
+    if (!pixels?.source) return '';
+    const values = await send({siteMenu:'decode', source:pixels.source});
+    return values?.join('  ·  ') || '';
+  }
+  async function prepare(img, refresh = false) {
+    if (!chrome.runtime.id || !img?.naturalWidth || document.hidden) return;
+    const src = img.currentSrc || img.src;
+    let entry = cache.get(img);
+    if (!entry || refresh || entry.src !== src) {
+      if (entry) await send({siteMenu:'label', src:entry.src, text:''});
+      entry = {src, result:decode(img, src).catch(() => '')};
+      cache.set(img, entry);
     }
-  }, {capture:true,signal:events.signal});
+    const text = await entry.result;
+    if (!events.signal.aborted && img.isConnected && !document.hidden && cache.get(img) === entry && img.currentSrc === src) {
+      await send({siteMenu:'label',src,text});
+    }
+  }
+  function prepareMarked(img, refresh) {
+    if (img instanceof HTMLImageElement && /二维码|qr(?:[\s_-]*code)?/i.test(img.alt + ' ' + img.id + ' ' + img.getAttribute('src')?.slice(0,300))) {
+      prepare(img, refresh).catch(() => {});
+    }
+  }
+  function warmPage() {
+    if (document.hidden) return;
+    for (const img of document.images) prepareMarked(img, false);
+  }
+  document.addEventListener('load', event => {
+    const img = event.target;
+    if (img instanceof HTMLImageElement && (cache.has(img) || img.matches(':hover'))) prepare(img, true).catch(() => {});
+    else prepareMarked(img, true);
+  }, options);
+  for (const name of ['pointerover','pointerdown','focusin']) {
+    document.addEventListener(name, event => {
+      if (!event.isTrusted) return;
+      const img = event.composedPath().find(node => node instanceof HTMLImageElement);
+      if (img) prepare(img).catch(() => {});
+    }, options);
+  }
+  document.addEventListener('visibilitychange', warmPage, options);
+  window.addEventListener('focus', warmPage, {signal:events.signal});
+  warmPage();
 })();
