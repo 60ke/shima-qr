@@ -25,7 +25,11 @@
 
 拾码在本机预读标为二维码的图片，以及鼠标移到的图片。若第一次右键时图片刚加载，稍候重新展开即可。Chrome 会缩短过长的菜单标题，「复制二维码内容」保留完整原文。未开启的网站、无法预读的跨域图片或浏览器无法精确匹配的图片地址仍可使用「复制二维码内容」。
 
-## 本地安装
+## 安装
+
+**推荐：[从 Chrome 应用商店安装拾码](https://chromewebstore.google.com/detail/%E6%8B%BE%E7%A0%81/ipkomdojlfflbaglalhckjhnhjnjljbc)**（Chrome 116 或更新版本，无需开启开发者模式）。
+
+### 手动安装（开发与测试）
 
 从 Releases 下载扩展 ZIP 并解压，或克隆此仓库。在 Chrome 中打开 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」。使用 ZIP 时选择解压后的文件夹，使用仓库时选择 `extension/`。
 
